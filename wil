@@ -1,0 +1,274 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Study Solar System</title>
+<style>
+  :root{
+    --bg:#030617; /* deep space */
+    --fg:#e6e7ff;
+    --ring:#2a3059;
+    --green:#63d471; /* 1–2 hrs */
+    --blue:#4da3ff;  /* 3–4 hrs */
+    --red:#ff6b6b;   /* 5+ hrs   */
+    --sun:#ffd166;
+  }
+  html,body{height:100%;margin:0;background:radial-gradient(1600px 800px at 10% 10%, #0a0f2b 0%, var(--bg) 45%) fixed;font-family:system-ui,-apple-system,Segoe UI,Roboto,Inter,Arial,Helvetica,sans-serif;color:var(--fg);} 
+  .wrap{display:grid;grid-template-columns: 280px 1fr; gap:18px; height:100%;}
+  aside{padding:18px 16px;border-right:1px solid #182048;background:linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0));}
+  h1{font-size:22px;margin:0 0 10px;letter-spacing:.4px}
+  .sub{opacity:.8;font-size:12px;margin-bottom:16px}
+  .legend{display:grid;gap:8px;margin:12px 0 22px}
+  .legend .row{display:flex;align-items:center;gap:10px;cursor:pointer;user-select:none}
+  .chip{width:14px;height:14px;border-radius:50%;box-shadow:0 0 10px currentColor}
+  .chip.green{color:var(--green)}
+  .chip.blue{color:var(--blue)}
+  .chip.red{color:var(--red)}
+  .row input{accent-color: currentColor}
+  .panel{margin-top:12px;border-top:1px solid #1c2550;padding-top:12px}
+  .controls{display:grid;gap:10px}
+  .note{font-size:12px;opacity:.8;margin-top:6px}
+  .credits{position:absolute;left:14px;bottom:10px;font-size:11px;opacity:.65}
+  /* canvas */
+  .canvas{position:relative;height:100%;overflow:hidden}
+  svg{width:100%;height:100%}
+  .stars{filter: drop-shadow(0 0 3px #9db0ff)}
+  .sun{fill:var(--sun);filter: drop-shadow(0 0 8px var(--sun));}
+  .orbit{fill:none;stroke:var(--ring);stroke-width:1.2;opacity:.8}
+  .planet{stroke:rgba(255,255,255,.7);stroke-width:.6}
+  .planet.green{fill:var(--green);filter: drop-shadow(0 0 6px var(--green))}
+  .planet.blue{fill:var(--blue);filter: drop-shadow(0 0 6px var(--blue))}
+  .planet.red{fill:var(--red);filter: drop-shadow(0 0 6px var(--red))}
+  /* rotation animation: each orbit group spins slowly */
+  .spin{transform-origin: var(--cx) var(--cy); animation: spin linear infinite;}
+  @keyframes spin{ to { transform: rotate(360deg);} }
+  /* tooltip */
+  .tooltip{position:absolute;pointer-events:none;background:#0f1337;border:1px solid #27307a;border-radius:10px;padding:8px 10px;font-size:12px;box-shadow:0 10px 30px rgba(0,0,0,.4);opacity:0;transition:opacity .12s ease, transform .12s ease; transform: translateY(6px);}
+  .tooltip.show{opacity:1;transform: translateY(0)}
+  .badge{display:inline-block;padding:2px 6px;border-radius:8px;font-size:11px;margin-left:6px;color:#0b102b;background:#e6e7ff}
+  .key{display:flex;align-items:center;gap:8px;margin-top:6px}
+  .key .swatch{width:10px;height:10px;border-radius:50%}
+  .hdr{font-weight:600;letter-spacing:.3px;margin:14px 0 6px}
+  .toggle{opacity:.85}
+</style>
+</head>
+<body>
+  <div class="wrap">
+    <aside>
+      <h1>Study Solar System</h1>
+      <div class="sub">Students are planets orbiting their college’s sun. Orbit distance encodes study hours; colors encode categories.</div>
+
+      <div class="legend">
+        <div class="row" data-k="1-2 hours"><span class="chip green"></span> 1–2 hours <input class="toggle" type="checkbox" checked></div>
+        <div class="row" data-k="3-4 hours"><span class="chip blue"></span> 3–4 hours <input class="toggle" type="checkbox" checked></div>
+        <div class="row" data-k="5+ hours"><span class="chip red"></span> 5+ hours <input class="toggle" type="checkbox" checked></div>
+      </div>
+
+      <div class="panel">
+        <div class="hdr">Controls</div>
+        <div class="controls">
+          <label style="display:flex;align-items:center;gap:10px">Animation speed <input id="speed" type="range" min="0" max="100" value="30"></label>
+          <label style="display:flex;align-items:center;gap:10px">Stars density <input id="stars" type="range" min="0" max="200" value="120"></label>
+        </div>
+        <div class="note">Click a college’s sun to focus. Hover a planet for details.</div>
+      </div>
+    </aside>
+
+    <div class="canvas">
+      <svg id="sky" viewBox="0 0 1200 700" preserveAspectRatio="xMidYMid slice" aria-label="Study Solar System"></svg>
+      <div class="tooltip" id="tip"></div>
+      <div class="credits">Legend: <span class="key"><span class="swatch" style="background:var(--green)"></span>1–2h</span> <span class="key"><span class="swatch" style="background:var(--blue)"></span>3–4h</span> <span class="key"><span class="swatch" style="background:var(--red)"></span>5+h</span></div>
+    </div>
+  </div>
+
+<script>
+// --- Data (counts derived from your table) ---
+// Per college: counts by study-hour bands
+const data = [
+  { college: 'University of Richmond', counts: { '1-2 hours':7, '3-4 hours':6, '5+ hours':1 } },
+  { college: 'University of Virginia',  counts: { '1-2 hours':0, '3-4 hours':4, '5+ hours':1 } },
+  { college: 'Franklin and Marshall',  counts: { '1-2 hours':5, '3-4 hours':2, '5+ hours':0 } },
+  { college: 'Gettysburg College',      counts: { '1-2 hours':0, '3-4 hours':1, '5+ hours':0 } }
+];
+
+const bandColor = {
+  '1-2 hours': getComputedStyle(document.documentElement).getPropertyValue('--green').trim(),
+  '3-4 hours': getComputedStyle(document.documentElement).getPropertyValue('--blue').trim(),
+  '5+ hours':  getComputedStyle(document.documentElement).getPropertyValue('--red').trim()
+};
+
+const svg = document.getElementById('sky');
+const tip = document.getElementById('tip');
+
+const W = 1200, H = 700;
+
+// Layout cluster centers nicely across the canvas
+const centers = [
+  { x: 260, y: 350 },   // Richmond
+  { x: 600, y: 260 },   // UVA
+  { x: 930, y: 360 },   // F&M
+  { x: 600, y: 520 },   // Gettysburg
+];
+
+// Stars background
+function drawStars(density=120){
+  const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+  g.setAttribute('class','stars');
+  const rand=(min,max)=>Math.random()*(max-min)+min;
+  for(let i=0;i<density;i++){
+    const s = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    const r = Math.random()<0.7 ? rand(0.3,1.2) : rand(1.3,2.1);
+    s.setAttribute('cx', rand(0,W));
+    s.setAttribute('cy', rand(0,H));
+    s.setAttribute('r', r);
+    s.setAttribute('fill', `hsl(${200+Math.random()*40}, 70%, ${70+Math.random()*20}%)`);
+    g.appendChild(s);
+  }
+  return g;
+}
+
+// Create a cluster (college system)
+function createSystem(idx, item){
+  const {college, counts} = item;
+  const {x,y} = centers[idx];
+
+  const g = document.createElementNS('http://www.w3.org/2000/svg','g');
+  g.setAttribute('data-college', college);
+
+  // Sun
+  const sun = document.createElementNS('http://www.w3.org/2000/svg','circle');
+  sun.setAttribute('class','sun');
+  sun.setAttribute('cx', x); sun.setAttribute('cy', y); sun.setAttribute('r', 24);
+  g.appendChild(sun);
+
+  // Label
+  const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+  label.setAttribute('x', x); label.setAttribute('y', y-36);
+  label.setAttribute('text-anchor','middle'); label.setAttribute('fill','#e6e7ff');
+  label.setAttribute('font-size','14'); label.setAttribute('opacity','.9');
+  label.textContent = college;
+  g.appendChild(label);
+
+  // Orbits definition by band (near -> far)
+  const bands = ['1-2 hours','3-4 hours','5+ hours'];
+  const radii = [70, 120, 170];
+  const speeds = [50, 70, 95]; // larger number = slower animation
+
+  bands.forEach((band,bi)=>{
+    const count = counts[band] || 0;
+
+    // Orbit ring
+    const orbit = document.createElementNS('http://www.w3.org/2000/svg','circle');
+    orbit.setAttribute('class','orbit');
+    orbit.setAttribute('cx', x); orbit.setAttribute('cy', y);
+    orbit.setAttribute('r', radii[bi]);
+    orbit.setAttribute('data-band', band);
+    g.appendChild(orbit);
+
+    // Carrier group that will rotate (spin)
+    const carrier = document.createElementNS('http://www.w3.org/2000/svg','g');
+    carrier.style.setProperty('--cx', x + 'px');
+    carrier.style.setProperty('--cy', y + 'px');
+    carrier.setAttribute('class','spin');
+    carrier.style.animationDuration = speeds[bi] + 's';
+
+    const angleStep = 360 / Math.max(count, 1);
+    for(let i=0;i<count;i++){
+      const a = (i * angleStep + Math.random()*10) * Math.PI/180;
+      const px = x + radii[bi]*Math.cos(a);
+      const py = y + radii[bi]*Math.sin(a);
+
+      const planet = document.createElementNS('http://www.w3.org/2000/svg','circle');
+      planet.setAttribute('class','planet ' + (band==='1-2 hours'?'green':band==='3-4 hours'?'blue':'red'));
+      planet.setAttribute('cx', px); planet.setAttribute('cy', py);
+      planet.setAttribute('r', 7.5);
+      planet.setAttribute('data-band', band);
+      planet.setAttribute('data-college', college);
+
+      planet.addEventListener('mousemove', (ev)=> showTip(ev, college, band));
+      planet.addEventListener('mouseleave', hideTip);
+      carrier.appendChild(planet);
+    }
+    g.appendChild(carrier);
+  });
+
+  // Focus on sun click
+  sun.style.cursor = 'pointer';
+  sun.addEventListener('click', ()=> focusOn(x,y));
+
+  return g;
+}
+
+function showTip(ev, college, band){
+  tip.innerHTML = `<div><strong>${college}</strong> <span class="badge">${band}</span></div>`;
+  const rect = svg.getBoundingClientRect();
+  tip.style.left = (ev.clientX - rect.left + 14) + 'px';
+  tip.style.top  = (ev.clientY - rect.top  + 14) + 'px';
+  tip.classList.add('show');
+}
+function hideTip(){ tip.classList.remove('show'); }
+
+function focusOn(x,y){
+  // Smooth pan/zoom by altering the viewBox
+  const vb = { x:0, y:0, w:W, h:H };
+  const targetW = 520, targetH = 340;
+  const vx = Math.max(0, Math.min(W-targetW, x - targetW/2));
+  const vy = Math.max(0, Math.min(H-targetH, y - targetH/2));
+  const start = svg.viewBox.baseVal;
+  const from = { x:start.x, y:start.y, w:start.width, h:start.height };
+  const to   = { x:vx, y:vy, w:targetW, h:targetH };
+  let t=0; const dur=400;
+  const ease = (t)=> t<.5 ? 2*t*t : -1+(4-2*t)*t; // easeInOutQuad
+  function step(ts){
+    if(!step.t0) step.t0 = ts; t = (ts-step.t0)/dur; if(t>1) t=1;
+    const e=ease(t);
+    svg.setAttribute('viewBox', `${from.x+(to.x-from.x)*e} ${from.y+(to.y-from.y)*e} ${from.w+(to.w-from.w)*e} ${from.h+(to.h-from.h)*e}`);
+    if(t<1) requestAnimationFrame(step);
+  }
+  requestAnimationFrame(step);
+}
+function resetView(){ svg.setAttribute('viewBox', `0 0 ${W} ${H}`); }
+
+// Build the whole scene
+function render(density=120){
+  svg.innerHTML='';
+  svg.appendChild(drawStars(density));
+  data.forEach((d,i)=> svg.appendChild(createSystem(i,d)) );
+  resetView();
+}
+render(120);
+
+// Legend toggles
+for(const row of document.querySelectorAll('.legend .row')){
+  const band = row.getAttribute('data-k');
+  const checkbox = row.querySelector('input');
+  checkbox.addEventListener('change',()=>{
+    for(const el of svg.querySelectorAll(`[data-band="${band}"]`)){
+      // Hide both orbit and planets for that band
+      if(el.tagName==='circle' && el.getAttribute('class')==='orbit'){
+        el.style.opacity = checkbox.checked ? .8 : 0;
+      } else if(el.classList && el.classList.contains('planet')){
+        el.style.opacity = checkbox.checked ? 1 : 0;
+      }
+    }
+  });
+}
+
+// Controls
+const speed = document.getElementById('speed');
+const stars = document.getElementById('stars');
+speed.addEventListener('input', ()=>{
+  const scale = (100-+speed.value)/100; // 0..1 slower
+  svg.querySelectorAll('.spin').forEach((g,i)=>{
+    const base = [50,70,95][Math.floor(i % 3)];
+    g.style.animationDuration = (base + base*2*scale) + 's';
+  });
+});
+stars.addEventListener('input', ()=> render(+stars.value));
+
+// Reset on empty space double-click
+svg.addEventListener('dblclick', resetView);
+</script>
+</body>
+</html>
